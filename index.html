@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Real-Time Order Book | Algo Trading Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=Space+Grotesk:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#0a0c0f;--bg2:#0f1215;--bg3:#141820;--bg4:#1a2030;
+    --border:#1e2535;--border2:#252e40;
+    --bid:#00c896;--ask:#ff4466;
+    --bid-dim:rgba(0,200,150,0.12);--ask-dim:rgba(255,68,102,0.12);
+    --bid-glow:rgba(0,200,150,0.3);--ask-glow:rgba(255,68,102,0.3);
+    --accent:#4d8fff;--accent-dim:rgba(77,143,255,0.15);
+    --text:#e8eaf0;--text2:#8892a4;--text3:#4a5568;
+    --amber:#ffb84d;--purple:#a78bfa;
+    --font-mono:'IBM Plex Mono',monospace;
+    --font-ui:'Space Grotesk',sans-serif;
+  }
+  html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font-mono);font-size:11px}
+  .dashboard{display:grid;grid-template-rows:48px 1fr;height:100vh;background:var(--bg)}
+  .topbar{display:flex;align-items:center;gap:0;background:var(--bg2);border-bottom:1px solid var(--border);padding:0 16px;justify-content:space-between}
+  .topbar-left{display:flex;align-items:center;gap:20px}
+  .pair{font-family:var(--font-ui);font-size:15px;font-weight:600;letter-spacing:.02em;color:#fff}
+  .price-main{font-size:18px;font-weight:600;font-family:var(--font-mono);transition:color .3s}
+  .price-main.up{color:var(--bid)}.price-main.down{color:var(--ask)}
+  .stat{display:flex;flex-direction:column;align-items:flex-start;gap:1px}
+  .stat-label{font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.08em}
+  .stat-val{font-size:11px;font-weight:500;color:var(--text2)}
+  .stat-val.green{color:var(--bid)}.stat-val.red{color:var(--ask)}.stat-val.amber{color:var(--amber)}
+  .status-dot{width:7px;height:7px;border-radius:50%;background:var(--bid);box-shadow:0 0 6px var(--bid-glow);animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .main-grid{display:grid;grid-template-columns:260px 1fr 220px;gap:0;overflow:hidden}
+  .panel{background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+  .panel-header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--border);flex-shrink:0}
+  .panel-title{font-family:var(--font-ui);font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text2)}
+  .ob-container{display:flex;flex-direction:column;flex:1;overflow:hidden}
+  .ob-asks{flex:1;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+  .ob-bids{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  .ob-spread{padding:4px 12px;background:var(--bg3);border-top:1px solid var(--border);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
+  .spread-val{font-size:10px;color:var(--accent);font-weight:500}
+  .ob-row{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;padding:2px 12px;position:relative;cursor:pointer;transition:background .1s}
+  .ob-row:hover{background:rgba(255,255,255,.03)}
+  .ob-bar{position:absolute;top:0;bottom:0;right:0;opacity:.18;pointer-events:none;transition:width .2s}
+  .ob-row.ask .ob-bar{background:var(--ask)}.ob-row.bid .ob-bar{background:var(--bid)}
+  .ob-price.ask{color:var(--ask);font-weight:500}.ob-price.bid{color:var(--bid);font-weight:500}
+  .ob-qty{color:var(--text2);text-align:right}.ob-total{color:var(--text3);text-align:right}
+  .ob-label{font-size:9px;color:var(--text3);text-align:right}
+  .chart-panel{background:var(--bg);display:flex;flex-direction:column;border-right:1px solid var(--border)}
+  .chart-tabs{display:flex;align-items:center;gap:0;padding:0 12px;border-bottom:1px solid var(--border);background:var(--bg2);flex-shrink:0}
+  .tab{padding:10px 12px;font-size:10px;font-weight:500;font-family:var(--font-ui);letter-spacing:.05em;color:var(--text3);cursor:pointer;border-bottom:2px solid transparent;transition:all .2s}
+  .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .chart-area{flex:1;position:relative;overflow:hidden}
+  canvas{position:absolute;top:0;left:0;width:100%;height:100%}
+  .algo-panel{display:flex;flex-direction:column;overflow:hidden;background:var(--bg2)}
+  .algo-section{padding:10px 12px;border-bottom:1px solid var(--border)}
+  .algo-title{font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--text3);margin-bottom:8px;font-family:var(--font-ui)}
+  .algo-param{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+  .algo-key{font-size:10px;color:var(--text2)}.algo-val{font-size:10px;font-weight:500;color:var(--text)}
+  .algo-val.green{color:var(--bid)}.algo-val.red{color:var(--ask)}.algo-val.amber{color:var(--amber)}.algo-val.blue{color:var(--accent)}
+  .btn-row{display:flex;gap:6px;margin-top:8px}
+  .btn{padding:5px 10px;border-radius:3px;font-size:9px;font-family:var(--font-mono);font-weight:500;letter-spacing:.05em;cursor:pointer;border:1px solid;transition:all .15s;text-transform:uppercase}
+  .btn-bid{background:var(--bid-dim);border-color:var(--bid);color:var(--bid)}.btn-bid:hover{background:rgba(0,200,150,.25)}
+  .btn-ask{background:var(--ask-dim);border-color:var(--ask);color:var(--ask)}.btn-ask:hover{background:rgba(255,68,102,.25)}
+  .btn-neutral{background:var(--accent-dim);border-color:var(--accent);color:var(--accent)}.btn-neutral:hover{background:rgba(77,143,255,.25)}
+  .trades-list{flex:1;overflow-y:auto;overflow-x:hidden}
+  .trades-list::-webkit-scrollbar{width:3px}.trades-list::-webkit-scrollbar-track{background:transparent}.trades-list::-webkit-scrollbar-thumb{background:var(--border2)}
+  .trade-row{display:grid;grid-template-columns:1fr 1fr 1fr;padding:3px 12px;align-items:center;animation:fadeIn .3s}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+  .t-buy{color:var(--bid)}.t-sell{color:var(--ask)}
+  .signal-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:2px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+  .sig-long{background:var(--bid-dim);color:var(--bid);border:1px solid rgba(0,200,150,.3)}
+  .sig-short{background:var(--ask-dim);color:var(--ask);border:1px solid rgba(255,68,102,.3)}
+  .sig-neutral{background:var(--bg3);color:var(--text2);border:1px solid var(--border)}
+  .pnl-bar{height:3px;border-radius:2px;margin-top:4px;transition:width .5s}
+  .pnl-positive{background:var(--bid)}.pnl-negative{background:var(--ask)}
+  .imbalance-bar{height:6px;border-radius:3px;background:var(--border2);overflow:hidden;margin-top:4px}
+  .imbalance-fill{height:100%;border-radius:3px;transition:width .4s}
+  select{background:var(--bg3);border:1px solid var(--border2);color:var(--text);font-family:var(--font-mono);font-size:9px;padding:3px 6px;border-radius:2px;cursor:pointer}
+  input[type=range]{-webkit-appearance:none;height:3px;border-radius:2px;background:var(--border2);outline:none;width:100%}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;border-radius:50%;background:var(--accent);cursor:pointer}
+  .executions-feed{font-size:9px;color:var(--text2);padding:6px 12px;font-family:var(--font-mono)}
+  .exec-line{margin-bottom:2px;animation:fadeIn .3s}
+  .exec-line .ts{color:var(--text3)}
+  .exec-line .exec-buy{color:var(--bid)}.exec-line .exec-sell{color:var(--ask)}
+</style>
+</head>
+<body>
+<div class="dashboard">
+  <div class="topbar">
+    <div class="topbar-left">
+      <span style="display:flex;align-items:center;gap:6px">
+        <span class="status-dot"></span>
+        <span class="pair">BTC/USDT</span>
+      </span>
+      <span class="price-main" id="price-main">67,482.50</span>
+      <div class="stat"><span class="stat-label">24h Chg</span><span class="stat-val green" id="chg-val">+2.41%</span></div>
+      <div class="stat"><span class="stat-label">24h Vol</span><span class="stat-val" id="vol-val">$4.82B</span></div>
+      <div class="stat"><span class="stat-label">24h High</span><span class="stat-val" id="high-val">68,120.00</span></div>
+      <div class="stat"><span class="stat-label">24h Low</span><span class="stat-val" id="low-val">65,840.00</span></div>
+      <div class="stat"><span class="stat-label">Funding</span><span class="stat-val amber">0.0102%</span></div>
+      <div class="stat"><span class="stat-label">OI</span><span class="stat-val">$12.4B</span></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px">
+      <select id="algo-select" onchange="switchAlgo(this.value)">
+        <option value="mm">Market Making</option>
+        <option value="twap">TWAP</option>
+        <option value="vwap">VWAP</option>
+        <option value="snipe">Liquidity Sniper</option>
+      </select>
+      <div class="stat"><span class="stat-label">Latency</span><span class="stat-val green" id="latency">0.8ms</span></div>
+      <div class="stat"><span class="stat-label">Mode</span><span class="stat-val amber">LIVE SIM</span></div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Order Book</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <select style="font-size:9px" id="depth-select" onchange="setDepth(this.value)">
+            <option value="0.5">0.5</option><option value="1" selected>1.0</option>
+            <option value="5">5.0</option><option value="10">10.0</option>
+          </select>
+          <span style="font-size:9px;color:var(--text3)">tick</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;padding:4px 12px;border-bottom:1px solid var(--border);flex-shrink:0">
+        <span class="ob-label">Price</span><span class="ob-label">Amount</span><span class="ob-label">Total</span>
+      </div>
+      <div class="ob-container">
+        <div class="ob-asks" id="ob-asks"></div>
+        <div class="ob-spread" id="ob-spread">
+          <span class="spread-val" id="spread-val">Spread: 0.50</span>
+          <span style="font-size:9px;color:var(--text3)" id="spread-pct">0.00074%</span>
+        </div>
+        <div class="ob-bids" id="ob-bids"></div>
+      </div>
+    </div>
+
+    <div class="chart-panel">
+      <div class="chart-tabs">
+        <span class="tab active" onclick="switchChart('depth',this)">Market Depth</span>
+        <span class="tab" onclick="switchChart('price',this)">Price</span>
+        <span class="tab" onclick="switchChart('volume',this)">Volume Profile</span>
+        <div style="flex:1"></div>
+        <span style="font-size:9px;color:var(--text3);margin-right:8px" id="chart-info">Aggregated ±2.5%</span>
+      </div>
+      <div class="chart-area"><canvas id="mainCanvas"></canvas></div>
+      <div style="border-top:1px solid var(--border);background:var(--bg2);padding:4px 12px;display:flex;gap:16px;align-items:center;flex-shrink:0">
+        <span style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em">Recent Trades</span>
+        <div id="trade-ticker" style="display:flex;gap:12px;overflow:hidden;flex:1"></div>
+      </div>
+    </div>
+
+    <div class="algo-panel">
+      <div class="panel-header">
+        <span class="panel-title">Algo Engine</span>
+        <span class="signal-badge sig-long" id="algo-signal">LONG</span>
+      </div>
+      <div class="algo-section" id="algo-params">
+        <div class="algo-title" id="algo-name">Market Making</div>
+        <div class="algo-param"><span class="algo-key">Bid Offset</span><span class="algo-val blue" id="ap1">-0.05%</span></div>
+        <div class="algo-param"><span class="algo-key">Ask Offset</span><span class="algo-val blue" id="ap2">+0.05%</span></div>
+        <div class="algo-param"><span class="algo-key">Order Size</span><span class="algo-val" id="ap3">0.050 BTC</span></div>
+        <div class="algo-param"><span class="algo-key">Inventory</span><span class="algo-val amber" id="ap4">+0.12 BTC</span></div>
+        <div class="algo-param"><span class="algo-key">Fill Rate</span><span class="algo-val green" id="ap5">84.2%</span></div>
+        <div class="btn-row">
+          <button class="btn btn-bid" onclick="execOrder('buy')">Buy</button>
+          <button class="btn btn-ask" onclick="execOrder('sell')">Sell</button>
+          <button class="btn btn-neutral" onclick="flattenPos()">Flatten</button>
+        </div>
+      </div>
+      <div class="algo-section">
+        <div class="algo-title">Risk Metrics</div>
+        <div class="algo-param"><span class="algo-key">Session PnL</span><span class="algo-val green" id="pnl-val">+$1,284</span></div>
+        <div class="pnl-bar pnl-positive" id="pnl-bar" style="width:62%"></div>
+        <div class="algo-param" style="margin-top:8px"><span class="algo-key">Delta Exposure</span><span class="algo-val amber" id="delta-val">+0.38 BTC</span></div>
+        <div class="algo-param"><span class="algo-key">Max Drawdown</span><span class="algo-val red">-$312</span></div>
+        <div class="algo-param"><span class="algo-key">Sharpe (1h)</span><span class="algo-val green">2.84</span></div>
+        <div class="algo-param"><span class="algo-key">Orders/min</span><span class="algo-val" id="orders-per-min">24</span></div>
+      </div>
+      <div class="algo-section">
+        <div class="algo-title">Market Microstructure</div>
+        <div class="algo-param"><span class="algo-key">OB Imbalance</span><span class="algo-val green" id="imb-val">+0.34</span></div>
+        <div class="imbalance-bar"><div class="imbalance-fill" id="imb-fill" style="width:67%;background:linear-gradient(90deg,var(--bid-dim),var(--bid))"></div></div>
+        <div class="algo-param" style="margin-top:6px"><span class="algo-key">VWAP Deviation</span><span class="algo-val" id="vwap-dev">+$12.40</span></div>
+        <div class="algo-param"><span class="algo-key">Trade Intensity</span><span class="algo-val amber" id="intensity">HIGH</span></div>
+        <div class="algo-param"><span class="algo-key">Bid/Ask Ratio</span><span class="algo-val" id="ba-ratio">1.42</span></div>
+      </div>
+      <div style="padding:6px 0;flex:1;overflow:hidden">
+        <div class="algo-section" style="border:none;padding-bottom:0"><div class="algo-title">Execution Log</div></div>
+        <div class="executions-feed" id="exec-feed" style="overflow-y:auto;max-height:120px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const MID_PRICE=67482.50;
+let currentPrice=MID_PRICE,priceDir=1,currentChart='depth';
+let priceHistory=[],volumeData=[],orderFlowBuy=0,orderFlowSell=0;
+let sessionPnl=1284,execCount=0,algoMode='mm',tick=0;
+for(let i=0;i<120;i++){let t=MID_PRICE+(Math.random()-.5)*600;priceHistory.push(t);volumeData.push({price:t,vol:Math.random()*50+5,side:Math.random()>.5?'buy':'sell'});}
+
+function generateOrderBook(mid,levels=18){
+  let asks=[],bids=[],askCum=0,bidCum=0;
+  for(let i=0;i<levels;i++){
+    let askP=mid+0.25+i*(0.5+Math.random()*.5)+(Math.random()<.1?5:0);
+    let bidP=mid-0.25-i*(0.5+Math.random()*.5)-(Math.random()<.1?5:0);
+    let askQ=(Math.random()*3+0.05).toFixed(3),bidQ=(Math.random()*3+0.05).toFixed(3);
+    askCum+=parseFloat(askQ);bidCum+=parseFloat(bidQ);
+    asks.push({price:askP.toFixed(2),qty:askQ,cum:askCum.toFixed(3)});
+    bids.push({price:bidP.toFixed(2),qty:bidQ,cum:bidCum.toFixed(3)});
+  }
+  return{asks,bids};
+}
+let ob=generateOrderBook(currentPrice),obMaxCum=15;
+
+function renderOB(){
+  const{asks,bids}=ob;
+  obMaxCum=Math.max(...asks.map(a=>parseFloat(a.cum)),...bids.map(b=>parseFloat(b.cum)));
+  let askHtml='';
+  asks.slice(0,14).reverse().forEach(r=>{const pct=(parseFloat(r.cum)/obMaxCum*100).toFixed(1);askHtml+=`<div class="ob-row ask"><div class="ob-bar" style="width:${pct}%"></div><span class="ob-price ask">${r.price}</span><span class="ob-qty">${r.qty}</span><span class="ob-total">${r.cum}</span></div>`;});
+  document.getElementById('ob-asks').innerHTML=askHtml;
+  let bidHtml='';
+  bids.slice(0,14).forEach(r=>{const pct=(parseFloat(r.cum)/obMaxCum*100).toFixed(1);bidHtml+=`<div class="ob-row bid"><div class="ob-bar" style="width:${pct}%"></div><span class="ob-price bid">${r.price}</span><span class="ob-qty">${r.qty}</span><span class="ob-total">${r.cum}</span></div>`;});
+  document.getElementById('ob-bids').innerHTML=bidHtml;
+  const spread=(parseFloat(asks[0].price)-parseFloat(bids[0].price)).toFixed(2);
+  document.getElementById('spread-val').textContent=`Spread: ${spread}`;
+  document.getElementById('spread-pct').textContent=`${(spread/currentPrice*100).toFixed(5)}%`;
+}
+
+const canvas=document.getElementById('mainCanvas'),ctx=canvas.getContext('2d');
+function resizeCanvas(){const r=canvas.parentElement.getBoundingClientRect();canvas.width=r.width*devicePixelRatio;canvas.height=r.height*devicePixelRatio;ctx.scale(devicePixelRatio,devicePixelRatio);}
+
+let algoOrders=[];
+
+function drawDepthChart(){
+  const w=canvas.width/devicePixelRatio,h=canvas.height/devicePixelRatio;
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#0a0c0f';ctx.fillRect(0,0,w,h);
+  const{asks,bids}=ob,centerX=w/2,range=currentPrice*.025;
+  let bidPoints=[],askPoints=[],bidCum=0,askCum=0;
+  bids.forEach(b=>{bidCum+=parseFloat(b.qty);const x=centerX-((currentPrice-parseFloat(b.price))/range)*(w/2-40),y=(1-bidCum/obMaxCum)*(h-60)+20;bidPoints.push({x,y});});
+  asks.forEach(a=>{askCum+=parseFloat(a.qty);const x=centerX+((parseFloat(a.price)-currentPrice)/range)*(w/2-40),y=(1-askCum/obMaxCum)*(h-60)+20;askPoints.push({x,y});});
+  ctx.strokeStyle='#1e2535';ctx.lineWidth=.5;
+  for(let i=1;i<5;i++){const y=20+(h-60)/5*i;ctx.beginPath();ctx.moveTo(30,y);ctx.lineTo(w-30,y);ctx.stroke();}
+  ctx.setLineDash([3,3]);ctx.strokeStyle='rgba(77,143,255,0.4)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(centerX,20);ctx.lineTo(centerX,h-40);ctx.stroke();ctx.setLineDash([]);
+  if(bidPoints.length>1){
+    ctx.beginPath();ctx.moveTo(centerX,h-40);bidPoints.forEach(p=>ctx.lineTo(p.x,p.y));ctx.lineTo(bidPoints[bidPoints.length-1].x,h-40);ctx.closePath();
+    const g=ctx.createLinearGradient(centerX,0,centerX-(w/2-40),0);g.addColorStop(0,'rgba(0,200,150,0.3)');g.addColorStop(1,'rgba(0,200,150,0.05)');
+    ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='#00c896';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(centerX,h-40);bidPoints.forEach(p=>ctx.lineTo(p.x,p.y));ctx.stroke();
+  }
+  if(askPoints.length>1){
+    ctx.beginPath();ctx.moveTo(centerX,h-40);askPoints.forEach(p=>ctx.lineTo(p.x,p.y));ctx.lineTo(askPoints[askPoints.length-1].x,h-40);ctx.closePath();
+    const g=ctx.createLinearGradient(centerX,0,centerX+(w/2-40),0);g.addColorStop(0,'rgba(255,68,102,0.3)');g.addColorStop(1,'rgba(255,68,102,0.05)');
+    ctx.fillStyle=g;ctx.fill();ctx.strokeStyle='#ff4466';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(centerX,h-40);askPoints.forEach(p=>ctx.lineTo(p.x,p.y));ctx.stroke();
+  }
+  ctx.fillStyle='rgba(77,143,255,0.15)';ctx.fillRect(centerX-40,h-40,80,18);
+  ctx.fillStyle='#4d8fff';ctx.font='500 10px IBM Plex Mono,monospace';ctx.textAlign='center';ctx.fillText(currentPrice.toFixed(2),centerX,h-28);
+  ctx.fillStyle='#4a5568';ctx.font='9px IBM Plex Mono,monospace';ctx.textAlign='center';
+  ctx.fillText((currentPrice*.975).toFixed(0),40,h-26);ctx.fillText((currentPrice*1.025).toFixed(0),w-40,h-26);
+  ctx.font='500 9px IBM Plex Mono,monospace';ctx.fillStyle='#00c896';ctx.textAlign='left';ctx.fillText('◆ BIDS',36,16);
+  ctx.fillStyle='#ff4466';ctx.textAlign='right';ctx.fillText('ASKS ◆',w-36,16);
+  algoOrders.forEach(o=>{
+    const age=Date.now()-o.t;if(age>5000)return;
+    const opacity=Math.max(0,1-age/5000);
+    const xPos=o.side==='buy'?centerX-((currentPrice-o.price)/range)*(w/2-40):centerX+((o.price-currentPrice)/range)*(w/2-40);
+    ctx.fillStyle=o.side==='buy'?`rgba(0,200,150,${opacity})`:`rgba(255,68,102,${opacity})`;
+    ctx.beginPath();ctx.arc(Math.max(30,Math.min(w-30,xPos)),h-55,4,0,Math.PI*2);ctx.fill();
+  });
+}
+
+function drawPriceChart(){
+  const w=canvas.width/devicePixelRatio,h=canvas.height/devicePixelRatio;
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#0a0c0f';ctx.fillRect(0,0,w,h);
+  const data=priceHistory.slice(-120);if(data.length<2)return;
+  const mn=Math.min(...data)-200,mx=Math.max(...data)+200;
+  const scaleX=(w-60)/(data.length-1),scaleY=(h-60)/(mx-mn);
+  ctx.strokeStyle='#1e2535';ctx.lineWidth=.5;
+  for(let i=1;i<5;i++){const y=20+(h-60)/5*i;ctx.beginPath();ctx.moveTo(40,y);ctx.lineTo(w-20,y);ctx.stroke();const val=mx-(mx-mn)/5*i;ctx.fillStyle='#4a5568';ctx.font='9px IBM Plex Mono,monospace';ctx.textAlign='right';ctx.fillText(val.toFixed(0),36,y+3);}
+  const path=new Path2D();
+  data.forEach((v,i)=>{const x=40+i*scaleX,y=h-40-(v-mn)*scaleY;i===0?path.moveTo(x,y):path.lineTo(x,y);});
+  path.lineTo(40+(data.length-1)*scaleX,h-40);path.closePath();
+  const g=ctx.createLinearGradient(0,20,0,h-40);g.addColorStop(0,'rgba(77,143,255,0.2)');g.addColorStop(1,'rgba(77,143,255,0)');
+  ctx.fillStyle=g;ctx.fill(path);
+  ctx.strokeStyle='#4d8fff';ctx.lineWidth=1.5;ctx.setLineDash([]);
+  ctx.beginPath();data.forEach((v,i)=>{const x=40+i*scaleX,y=h-40-(v-mn)*scaleY;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});ctx.stroke();
+  const cy=h-40-(currentPrice-mn)*scaleY;
+  ctx.strokeStyle='rgba(77,143,255,0.6)';ctx.lineWidth=.5;ctx.setLineDash([2,2]);
+  ctx.beginPath();ctx.moveTo(40,cy);ctx.lineTo(w-20,cy);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='rgba(77,143,255,0.2)';ctx.fillRect(w-60,cy-8,56,16);
+  ctx.fillStyle='#4d8fff';ctx.font='500 9px IBM Plex Mono,monospace';ctx.textAlign='right';ctx.fillText(currentPrice.toFixed(2),w-8,cy+3);
+  algoOrders.forEach(o=>{
+    const age=Date.now()-o.t;if(age>5000)return;
+    const opacity=Math.max(0,1-age/5000),idx=data.length-1-Math.floor(age/100);
+    if(idx<0||idx>=data.length)return;
+    const x=40+idx*scaleX,y=h-40-(o.price-mn)*scaleY;
+    ctx.fillStyle=o.side==='buy'?`rgba(0,200,150,${opacity})`:`rgba(255,68,102,${opacity})`;
+    ctx.beginPath();
+    if(o.side==='buy'){ctx.moveTo(x,y+6);ctx.lineTo(x-5,y+12);ctx.lineTo(x+5,y+12);}
+    else{ctx.moveTo(x,y-6);ctx.lineTo(x-5,y-12);ctx.lineTo(x+5,y-12);}
+    ctx.closePath();ctx.fill();
+  });
+  ctx.fillStyle='#4a5568';ctx.font='9px IBM Plex Mono,monospace';ctx.textAlign='center';
+  ctx.fillText('-120s',44,h-10);ctx.fillText('now',w-20,h-10);
+}
+
+function drawVolumeProfile(){
+  const w=canvas.width/devicePixelRatio,h=canvas.height/devicePixelRatio;
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#0a0c0f';ctx.fillRect(0,0,w,h);
+  const bins=30,prices=volumeData.map(d=>d.price),mn=Math.min(...prices),mx=Math.max(...prices),binSize=(mx-mn)/bins;
+  const profile=Array.from({length:bins},(_,i)=>({lo:mn+i*binSize,hi:mn+(i+1)*binSize,buyVol:0,sellVol:0}));
+  volumeData.forEach(d=>{const bi=Math.min(bins-1,Math.floor((d.price-mn)/binSize));if(d.side==='buy')profile[bi].buyVol+=d.vol;else profile[bi].sellVol+=d.vol;});
+  const maxVol=Math.max(...profile.map(b=>b.buyVol+b.sellVol)),barH=(h-60)/bins,pw=w-120;
+  profile.forEach((b,i)=>{
+    const y=20+i*barH,buyW=(b.buyVol/maxVol)*pw,sellW=(b.sellVol/maxVol)*pw;
+    ctx.fillStyle='rgba(0,200,150,0.5)';ctx.fillRect(80,y,buyW,barH-1);
+    ctx.fillStyle='rgba(255,68,102,0.5)';ctx.fillRect(80+buyW,y,sellW*(pw-buyW)/pw,barH-1);
+    if(i%5===0){ctx.fillStyle='#4a5568';ctx.font='8px IBM Plex Mono,monospace';ctx.textAlign='right';ctx.fillText(b.lo.toFixed(0),76,y+barH/2+3);}
+  });
+  const curBin=Math.floor((currentPrice-mn)/binSize),cy=20+curBin*barH;
+  ctx.strokeStyle='#4d8fff';ctx.lineWidth=1;ctx.setLineDash([2,2]);ctx.beginPath();ctx.moveTo(80,cy);ctx.lineTo(w-20,cy);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#4d8fff';ctx.font='500 9px IBM Plex Mono,monospace';ctx.textAlign='left';ctx.fillText('← Bid Vol  Ask Vol →',86,14);
+  ctx.fillStyle='#00c896';ctx.fillText('■ Buy',86,h-8);ctx.fillStyle='#ff4466';ctx.fillText('■ Sell',130,h-8);
+}
+
+function drawChart(){if(currentChart==='depth')drawDepthChart();else if(currentChart==='price')drawPriceChart();else drawVolumeProfile();}
+
+let trades=[],lastOBUpdate=0,lastTradeUpdate=0;
+
+function addTrade(side,price,qty){
+  trades.unshift({side,price,qty,time:Date.now()});if(trades.length>50)trades.pop();
+  if(side==='buy')orderFlowBuy+=qty;else orderFlowSell+=qty;
+  const ticker=document.getElementById('trade-ticker'),el=document.createElement('span');
+  el.style.cssText=`font-size:9px;font-family:var(--font-mono);white-space:nowrap;opacity:0;transition:opacity .3s`;
+  el.style.color=side==='buy'?'#00c896':'#ff4466';el.textContent=`${price.toFixed(2)} × ${qty.toFixed(3)}`;
+  ticker.insertBefore(el,ticker.firstChild);setTimeout(()=>el.style.opacity='1',10);
+  while(ticker.children.length>6)ticker.removeChild(ticker.lastChild);
+}
+
+function execOrder(side){
+  const price=side==='buy'?currentPrice-.25+Math.random()*5:currentPrice+.25+Math.random()*5;
+  const qty=(Math.random()*.1+.01).toFixed(3);
+  algoOrders.push({side,price,qty:parseFloat(qty),t:Date.now()});
+  sessionPnl+=side==='buy'?-parseFloat(qty)*price*.0001:parseFloat(qty)*price*.0001;
+  addExecLog(side,price,parseFloat(qty));execCount++;
+}
+function flattenPos(){addExecLog('flat',currentPrice,0);}
+function addExecLog(side,price,qty){
+  const feed=document.getElementById('exec-feed'),now=new Date();
+  const ts=`${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}.${now.getMilliseconds().toString().padStart(3,'0')}`;
+  const el=document.createElement('div');el.className='exec-line';
+  const sideSpan=side==='buy'?`<span class="exec-buy">BUY </span>`:side==='sell'?`<span class="exec-sell">SELL</span>`:`<span style="color:var(--amber)">FLAT</span>`;
+  el.innerHTML=`<span class="ts">${ts}</span> ${sideSpan}${side!=='flat'?` ${qty.toFixed(3)}@${price.toFixed(2)}`:''}`;
+  feed.insertBefore(el,feed.firstChild);if(feed.children.length>20)feed.removeChild(feed.lastChild);
+}
+
+function switchAlgo(v){
+  algoMode=v;
+  const names={mm:'Market Making',twap:'TWAP Execution',vwap:'VWAP Execution',snipe:'Liquidity Sniper'};
+  document.getElementById('algo-name').textContent=names[v];
+  const params={
+    mm:[['Bid Offset','-0.05%','blue'],['Ask Offset','+0.05%','blue'],['Order Size','0.050 BTC',''],['Inventory','+0.12 BTC','amber'],['Fill Rate','84.2%','green']],
+    twap:[['Time Horizon','60 min','blue'],['Slice Size','0.025 BTC',''],['Completed','38%','amber'],['Remaining','0.388 BTC',''],['Slippage','+0.003%','green']],
+    vwap:[['Target Part.','8.0%','blue'],['VWAP Price','67,450.00',''],['Current Dev.','+$32.50','amber'],['Filled','0.24 BTC','green'],['Remaining','0.51 BTC','']],
+    snipe:[['Min Size','5.0 BTC','blue'],['Spread Thr.','< 0.02%',''],['Wall Det.','67,000','amber'],['Success','3/4','green'],['Avg Slip.','+$0.80','']]
+  };
+  const rows=params[v];
+  ['ap1','ap2','ap3','ap4','ap5'].forEach((id,i)=>{
+    const el=document.getElementById(id);el.previousElementSibling.textContent=rows[i][0];
+    el.textContent=rows[i][1];el.className='algo-val '+(rows[i][2]||'');
+  });
+}
+
+function switchChart(type,el){
+  currentChart=type;document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');
+  const info={depth:'Aggregated ±2.5%',price:'Last 120s',volume:'Session Profile'};
+  document.getElementById('chart-info').textContent=info[type];drawChart();
+}
+function setDepth(v){drawChart();}
+
+function simulate(ts){
+  tick++;
+  const prevPrice=currentPrice;
+  const dP=currentPrice*(.0002*.001+.018*Math.sqrt(.001)*(Math.random()-.5))+(Math.random()<.005?(Math.random()-.5)*200:0);
+  currentPrice=Math.max(60000,Math.min(75000,currentPrice+dP));
+  const pm=document.getElementById('price-main');pm.textContent=currentPrice.toFixed(2);pm.className='price-main '+(currentPrice>prevPrice?'up':'down');
+  if(tick%3===0){priceHistory.push(currentPrice);if(priceHistory.length>500)priceHistory.shift();volumeData.push({price:currentPrice,vol:Math.random()*20+2,side:Math.random()>.5?'buy':'sell'});if(volumeData.length>200)volumeData.shift();}
+  if(ts-lastOBUpdate>150){
+    ob=generateOrderBook(currentPrice);renderOB();lastOBUpdate=ts;
+    const bidVol=ob.bids.slice(0,5).reduce((s,b)=>s+parseFloat(b.qty),0),askVol=ob.asks.slice(0,5).reduce((s,a)=>s+parseFloat(a.qty),0);
+    const imb=((bidVol-askVol)/(bidVol+askVol)).toFixed(2);
+    document.getElementById('imb-val').textContent=(parseFloat(imb)>0?'+':'')+imb;
+    document.getElementById('imb-val').className='algo-val '+(parseFloat(imb)>0?'green':'red');
+    const fillPct=50+parseFloat(imb)*50;
+    const imbFill=document.getElementById('imb-fill');imbFill.style.width=fillPct+'%';
+    imbFill.style.background=parseFloat(imb)>0?'linear-gradient(90deg,rgba(0,200,150,.2),#00c896)':'linear-gradient(90deg,rgba(255,68,102,.2),#ff4466)';
+    document.getElementById('ba-ratio').textContent=(bidVol/askVol).toFixed(2);
+    const sig=document.getElementById('algo-signal');
+    if(parseFloat(imb)>.15){sig.className='signal-badge sig-long';sig.textContent='LONG';}
+    else if(parseFloat(imb)<-.15){sig.className='signal-badge sig-short';sig.textContent='SHORT';}
+    else{sig.className='signal-badge sig-neutral';sig.textContent='FLAT';}
+  }
+  if(ts-lastTradeUpdate>80+Math.random()*120){
+    addTrade(Math.random()>.47?'buy':'sell',currentPrice+(Math.random()-.5)*2,Math.random()*.5+.01);lastTradeUpdate=ts;
+    if(Math.random()<.08&&algoMode==='mm')execOrder(Math.random()>.5?'buy':'sell');
+  }
+  sessionPnl+=(Math.random()-.48)*2;
+  if(tick%5===0){
+    const pnlEl=document.getElementById('pnl-val');pnlEl.textContent=(sessionPnl>=0?'+$':'-$')+Math.abs(sessionPnl).toFixed(0);pnlEl.className='algo-val '+(sessionPnl>=0?'green':'red');
+    const pnlBar=document.getElementById('pnl-bar'),pnlPct=Math.min(100,Math.max(0,50+sessionPnl/60));pnlBar.style.width=pnlPct+'%';pnlBar.className='pnl-bar '+(sessionPnl>=0?'pnl-positive':'pnl-negative');
+    const vdev=currentPrice-(priceHistory.reduce((s,v)=>s+v,0)/priceHistory.length);document.getElementById('vwap-dev').textContent=(vdev>=0?'+$':'-$')+Math.abs(vdev).toFixed(2);
+    const rate=orderFlowBuy+orderFlowSell;document.getElementById('intensity').textContent=rate>50?'EXTREME':rate>30?'HIGH':rate>15?'MEDIUM':'LOW';document.getElementById('intensity').className='algo-val '+(rate>30?'amber':rate>50?'red':'');
+    document.getElementById('orders-per-min').textContent=(execCount*2+20+Math.floor(Math.random()*5));
+    document.getElementById('latency').textContent=(0.4+Math.random()*.8).toFixed(1)+'ms';
+  }
+  algoOrders=algoOrders.filter(o=>Date.now()-o.t<6000);
+  drawChart();
+  requestAnimationFrame(simulate);
+}
+
+window.addEventListener('resize',()=>{resizeCanvas();drawChart();});
+resizeCanvas();renderOB();
+requestAnimationFrame(simulate);
+</script>
+</body>
+</html>
